@@ -15,6 +15,15 @@ export interface ServerConfig {
   noThirdParty: boolean;
   /** Path security configuration for file system operations */
   pathSecurity: PathSecurityConfig;
+  /** When set, only tools whose name matches are registered (GOOGLE_MCP_ENABLED_TOOLS, a regex) */
+  enabledTools?: RegExp;
+}
+
+/** Parse GOOGLE_MCP_ENABLED_TOOLS (a regex matched against the whole tool name). */
+export function parseEnabledTools(value: string | undefined): RegExp | undefined {
+  if (!value || !value.trim()) return undefined;
+  // eslint-disable-next-line security/detect-non-literal-regexp -- operator-supplied config, not user input
+  return new RegExp(`^(?:${value.trim()})$`);
 }
 
 const HELP_MESSAGE = `
@@ -131,6 +140,11 @@ export function createServerWithConfig<T extends FastMCPSessionAuth>(
   server.addTool = function <Params extends ToolParameters>(
     tool: ToolWithAnnotations<T, Params>
   ): void {
+    // Tools outside the allowlist are not registered at all (keeps the agent's tool list small)
+    if (config.enabledTools && !config.enabledTools.test(tool.name)) {
+      return;
+    }
+
     const isReadOnly = tool.annotations?.readOnlyHint === true;
 
     // In read-only mode, block non-read-only tools
@@ -172,6 +186,7 @@ export function getServerConfigFromEnv(): ServerConfig {
     readOnly: process.env.GOOGLE_MCP_READ_ONLY === 'true',
     noThirdParty: process.env.GOOGLE_MCP_NO_THIRD_PARTY === 'true',
     pathSecurity: { ...DEFAULT_PATH_SECURITY_CONFIG },
+    enabledTools: parseEnabledTools(process.env.GOOGLE_MCP_ENABLED_TOOLS),
   };
 
   // Allow overriding allowed paths via environment variables (comma-separated)

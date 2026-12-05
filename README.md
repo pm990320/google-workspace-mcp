@@ -436,6 +436,9 @@ This server supports connecting multiple Google accounts simultaneously. This is
   server). Paths in `accounts.json` may be relative to the config directory, and new accounts are
   written that way, so the directory can be copied to another machine unchanged. Token files and
   `accounts.json` are written with mode `600`.
+- Set `GOOGLE_MCP_ENABLED_TOOLS` to a regex (matched against the whole tool name, e.g.
+  `listAccounts|listCalendars|listCalendarEvents|searchGmail|readGmailMessage`) to register only
+  those tools.
 - Each tool requires an `account` parameter to specify which account to use
 - Use the CLI or MCP tools to manage accounts
 
