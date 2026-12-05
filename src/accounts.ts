@@ -19,7 +19,10 @@ import * as http from 'http';
 import { type OAuthCredentialsFile, type ParsedOAuthCredentials } from './types.js';
 
 // --- Configuration paths ---
-const CONFIG_DIR = path.join(process.env.HOME || '~', '.google-mcp');
+// GOOGLE_MCP_CONFIG_DIR moves the whole config directory (e.g. for a service user on a server).
+const CONFIG_DIR = process.env.GOOGLE_MCP_CONFIG_DIR
+  ? path.resolve(process.env.GOOGLE_MCP_CONFIG_DIR)
+  : path.join(process.env.HOME || '~', '.google-mcp');
 const ACCOUNTS_CONFIG_PATH = path.join(CONFIG_DIR, 'accounts.json');
 const CREDENTIALS_PATH = path.join(CONFIG_DIR, 'credentials.json');
 const CREDENTIALS_DIR = path.join(CONFIG_DIR, 'credentials');
@@ -82,6 +85,20 @@ function isNodeError(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && 'code' in error;
 }
 
+/**
+ * Resolve a path stored in accounts.json. Relative paths are relative to the config directory, so a
+ * config directory can be copied to another machine or user unchanged.
+ */
+export function resolveConfigPath(p: string): string {
+  return path.isAbsolute(p) ? p : path.join(CONFIG_DIR, p);
+}
+
+/** Store paths inside the config directory relative to it (portable); others stay absolute. */
+function toConfigRelative(p: string): string {
+  const rel = path.relative(CONFIG_DIR, p);
+  return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : p;
+}
+
 async function loadAccountsConfig(): Promise<AccountsConfig> {
   try {
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- ACCOUNTS_CONFIG_PATH is derived from known safe paths
@@ -92,7 +109,7 @@ async function loadAccountsConfig(): Promise<AccountsConfig> {
       // Create default config
       const defaultConfig: AccountsConfig = {
         accounts: {},
-        credentialsPath: CREDENTIALS_PATH,
+        credentialsPath: toConfigRelative(CREDENTIALS_PATH),
       };
       await saveAccountsConfig(defaultConfig);
       return defaultConfig;
@@ -104,7 +121,7 @@ async function loadAccountsConfig(): Promise<AccountsConfig> {
 async function saveAccountsConfig(config: AccountsConfig): Promise<void> {
   await ensureConfigDir();
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- ACCOUNTS_CONFIG_PATH is derived from known safe paths
-  await fs.writeFile(ACCOUNTS_CONFIG_PATH, JSON.stringify(config, null, 2));
+  await fs.writeFile(ACCOUNTS_CONFIG_PATH, JSON.stringify(config, null, 2), { mode: 0o600 });
 }
 
 async function fileExists(filePath: string): Promise<boolean> {
@@ -141,8 +158,11 @@ async function loadCredentials(accountName?: string): Promise<ParsedOAuthCredent
     const account = config.accounts[accountName];
 
     // Check for explicit per-account credentials path in config
-    if (account?.credentialsPath && (await fileExists(account.credentialsPath))) {
-      credPath = account.credentialsPath;
+    if (
+      account?.credentialsPath &&
+      (await fileExists(resolveConfigPath(account.credentialsPath)))
+    ) {
+      credPath = resolveConfigPath(account.credentialsPath);
     }
     // Check for credentials in the credentials directory by account name
     else {
@@ -151,12 +171,16 @@ async function loadCredentials(accountName?: string): Promise<ParsedOAuthCredent
         credPath = accountCredPath;
       } else {
         // Fall back to global credentials
-        credPath = config.credentialsPath || CREDENTIALS_PATH;
+        credPath = config.credentialsPath
+          ? resolveConfigPath(config.credentialsPath)
+          : CREDENTIALS_PATH;
       }
     }
   } else {
     // No account specified, use global credentials
-    credPath = config.credentialsPath || CREDENTIALS_PATH;
+    credPath = config.credentialsPath
+      ? resolveConfigPath(config.credentialsPath)
+      : CREDENTIALS_PATH;
   }
 
   try {
@@ -191,7 +215,7 @@ async function loadTokenForAccount(accountName: string): Promise<OAuth2Client | 
 
   try {
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- tokenPath is from validated account config
-    const tokenContent = await fs.readFile(account.tokenPath, 'utf8');
+    const tokenContent = await fs.readFile(resolveConfigPath(account.tokenPath), 'utf8');
     const credentials = JSON.parse(tokenContent) as Credentials;
     // Use account-specific credentials if available
     const { client_id, client_secret, redirect_uris } = await loadCredentials(accountName);
@@ -218,8 +242,8 @@ async function saveTokenForAccount(accountName: string, client: OAuth2Client): P
   });
 
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- tokenPath is constructed from validated accountName and known TOKENS_DIR
-  await fs.writeFile(tokenPath, payload);
-  return tokenPath;
+  await fs.writeFile(tokenPath, payload, { mode: 0o600 });
+  return toConfigRelative(tokenPath);
 }
 
 // --- Public API ---
@@ -514,7 +538,7 @@ export async function completeAddAccount(
               name: accountName,
               email,
               tokenPath,
-              ...(credentialsPath && { credentialsPath }),
+              ...(credentialsPath && { credentialsPath: toConfigRelative(credentialsPath) }),
               addedAt: new Date().toISOString(),
             };
             // eslint-disable-next-line security/detect-object-injection -- accountName validated at function entry
@@ -589,7 +613,7 @@ export async function removeAccount(accountName: string): Promise<void> {
   // Remove token file
   try {
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- tokenPath is from validated account config
-    await fs.unlink(accountToRemove.tokenPath);
+    await fs.unlink(resolveConfigPath(accountToRemove.tokenPath));
   } catch {
     // Ignore if file doesn't exist
   }
