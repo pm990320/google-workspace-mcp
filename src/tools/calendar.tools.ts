@@ -18,6 +18,60 @@ function formatDateTime(
   return 'N/A';
 }
 
+/** Gmail-created events ("events from Gmail") have eventType "fromGmail"; say so plainly. */
+export function formatEventType(eventType: string | null | undefined): string {
+  if (!eventType || eventType === 'default') return '';
+  if (eventType === 'fromGmail') return '   Type: fromGmail (auto-created from Gmail)\n';
+  return `   Type: ${eventType}\n`;
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Build Calendar API start/end from either all-day dates (end exclusive, as the API expects) or
+ * date-times. Exactly one pair must be given.
+ */
+export function buildEventTimes(args: {
+  startDateTime?: string;
+  endDateTime?: string;
+  startDate?: string;
+  endDate?: string;
+  timeZone?: string;
+}): {
+  start: { dateTime?: string; date?: string; timeZone?: string };
+  end: { dateTime?: string; date?: string; timeZone?: string };
+} {
+  const hasDate = args.startDate !== undefined || args.endDate !== undefined;
+  const hasDateTime = args.startDateTime !== undefined || args.endDateTime !== undefined;
+  if (hasDate && hasDateTime) {
+    throw new Error(
+      'Give either startDate/endDate (all-day) or startDateTime/endDateTime, not both.'
+    );
+  }
+  if (hasDate) {
+    if (!args.startDate || !args.endDate)
+      throw new Error('All-day events need startDate and endDate.');
+    if (!DATE_RE.test(args.startDate) || !DATE_RE.test(args.endDate)) {
+      throw new Error('startDate and endDate must be YYYY-MM-DD.');
+    }
+    if (args.endDate <= args.startDate) {
+      throw new Error(
+        'endDate is exclusive and must be after startDate (a one-day event ends the next day).'
+      );
+    }
+    return { start: { date: args.startDate }, end: { date: args.endDate } };
+  }
+  if (!args.startDateTime || !args.endDateTime) {
+    throw new Error(
+      'Give startDateTime and endDateTime, or startDate and endDate for an all-day event.'
+    );
+  }
+  return {
+    start: { dateTime: args.startDateTime, timeZone: args.timeZone },
+    end: { dateTime: args.endDateTime, timeZone: args.timeZone },
+  };
+}
+
 export function registerCalendarTools(options: CalendarToolOptions) {
   const { server, getCalendarClient, getAccountEmail } = options;
   server.addTool({
@@ -136,6 +190,7 @@ export function registerCalendarTools(options: CalendarToolOptions) {
           result += `   End: ${formatDateTime(e.end)}\n`;
           if (e.location) result += `   Location: ${e.location}\n`;
           if (e.status) result += `   Status: ${e.status}\n`;
+          result += formatEventType(e.eventType);
           if (e.recurringEventId) result += '   Recurring: Yes\n';
           if (e.attendees?.length) {
             result += `   Attendees: ${e.attendees.map((a) => `${a.email} (${a.responseStatus})`).join(', ')}\n`;
@@ -220,6 +275,7 @@ export function registerCalendarTools(options: CalendarToolOptions) {
           result += `   Start: ${formatDateTime(e.start)}\n`;
           result += `   End: ${formatDateTime(e.end)}\n`;
           if (e.location) result += `   Location: ${e.location}\n`;
+          result += formatEventType(e.eventType);
           if (e.description)
             result += `   Description: ${e.description.substring(0, 100)}${e.description.length > 100 ? '...' : ''}\n`;
           if (e.attendees?.length) {
@@ -266,7 +322,9 @@ export function registerCalendarTools(options: CalendarToolOptions) {
         let result = '**Event Details**\n\n';
         result += `Title: ${e.summary || '(No title)'}\n`;
         result += `ID: ${e.id}\n`;
-        result += `Status: ${e.status || 'N/A'}\n\n`;
+        result += `Status: ${e.status || 'N/A'}\n`;
+        result += formatEventType(e.eventType).trimStart();
+        result += '\n';
 
         result += '**Time**\n';
         result += `Start: ${formatDateTime(e.start)}\n`;
@@ -335,8 +393,19 @@ export function registerCalendarTools(options: CalendarToolOptions) {
       location: z.string().optional().describe('Event location'),
       startDateTime: z
         .string()
+        .optional()
         .describe('Start date/time (ISO 8601 format, e.g., "2024-01-15T10:00:00-05:00")'),
-      endDateTime: z.string().describe('End date/time (ISO 8601 format)'),
+      endDateTime: z.string().optional().describe('End date/time (ISO 8601 format)'),
+      startDate: z
+        .string()
+        .optional()
+        .describe('All-day event: first day (YYYY-MM-DD). Use instead of startDateTime.'),
+      endDate: z
+        .string()
+        .optional()
+        .describe(
+          'All-day event: the day AFTER the last day (exclusive, YYYY-MM-DD). A stay checking out on the 15th ends on the 15th.'
+        ),
       timeZone: z.string().optional().describe('Time zone (e.g., "America/New_York")'),
       attendees: z.array(z.string()).optional().describe('List of attendee email addresses'),
       sendUpdates: z
@@ -347,6 +416,7 @@ export function registerCalendarTools(options: CalendarToolOptions) {
     }),
     async execute(args, { log: _log }) {
       try {
+        const times = buildEventTimes(args);
         const calendar = await getCalendarClient(args.account);
 
         const response = await calendar.events.insert({
@@ -356,14 +426,8 @@ export function registerCalendarTools(options: CalendarToolOptions) {
             summary: args.summary,
             description: args.description,
             location: args.location,
-            start: {
-              dateTime: args.startDateTime,
-              timeZone: args.timeZone,
-            },
-            end: {
-              dateTime: args.endDateTime,
-              timeZone: args.timeZone,
-            },
+            start: times.start,
+            end: times.end,
             attendees: args.attendees?.map((email) => ({ email })),
           },
         });
@@ -412,6 +476,14 @@ export function registerCalendarTools(options: CalendarToolOptions) {
       location: z.string().optional().describe('New event location'),
       startDateTime: z.string().optional().describe('New start date/time (ISO 8601)'),
       endDateTime: z.string().optional().describe('New end date/time (ISO 8601)'),
+      startDate: z
+        .string()
+        .optional()
+        .describe('Make it all-day: first day (YYYY-MM-DD). Needs endDate.'),
+      endDate: z
+        .string()
+        .optional()
+        .describe('All-day: the day after the last day (exclusive, YYYY-MM-DD). Needs startDate.'),
       timeZone: z.string().optional().describe('Time zone'),
       sendUpdates: z
         .enum(['all', 'externalOnly', 'none'])
@@ -421,6 +493,15 @@ export function registerCalendarTools(options: CalendarToolOptions) {
     }),
     async execute(args, { log: _log }) {
       try {
+        const newTimes =
+          args.startDate !== undefined || args.endDate !== undefined
+            ? buildEventTimes({
+                startDate: args.startDate,
+                endDate: args.endDate,
+                startDateTime: args.startDateTime,
+                endDateTime: args.endDateTime,
+              })
+            : undefined;
         const calendar = await getCalendarClient(args.account);
 
         // First get the existing event
@@ -435,12 +516,16 @@ export function registerCalendarTools(options: CalendarToolOptions) {
           summary: args.summary ?? existing.data.summary,
           description: args.description ?? existing.data.description,
           location: args.location ?? existing.data.location,
-          start: args.startDateTime
-            ? { dateTime: args.startDateTime, timeZone: args.timeZone }
-            : existing.data.start,
-          end: args.endDateTime
-            ? { dateTime: args.endDateTime, timeZone: args.timeZone }
-            : existing.data.end,
+          start: newTimes
+            ? newTimes.start
+            : args.startDateTime
+              ? { dateTime: args.startDateTime, timeZone: args.timeZone }
+              : existing.data.start,
+          end: newTimes
+            ? newTimes.end
+            : args.endDateTime
+              ? { dateTime: args.endDateTime, timeZone: args.timeZone }
+              : existing.data.end,
         };
 
         const response = await calendar.events.update({

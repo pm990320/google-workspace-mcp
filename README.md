@@ -432,6 +432,10 @@ This server supports connecting multiple Google accounts simultaneously. This is
 
 **How It Works:**
 - Accounts are stored in `~/.google-mcp/` with individual token files
+- Set `GOOGLE_MCP_CONFIG_DIR` to use another config directory (for example a service user on a
+  server). Paths in `accounts.json` may be relative to the config directory, and new accounts are
+  written that way, so the directory can be copied to another machine unchanged. Token files and
+  `accounts.json` are written with mode `600`.
 - Each tool requires an `account` parameter to specify which account to use
 - Use the CLI or MCP tools to manage accounts
 
