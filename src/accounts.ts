@@ -81,6 +81,14 @@ async function ensureConfigDir(): Promise<void> {
 }
 
 /** Type guard for Node.js file system errors */
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 function isNodeError(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && 'code' in error;
 }
@@ -228,12 +236,19 @@ async function loadTokenForAccount(accountName: string): Promise<OAuth2Client | 
   }
 }
 
-async function saveTokenForAccount(accountName: string, client: OAuth2Client): Promise<string> {
+async function saveTokenForAccount(
+  accountName: string,
+  client: OAuth2Client,
+  credentialsPath?: string
+): Promise<string> {
   await ensureConfigDir();
   const tokenPath = path.join(TOKENS_DIR, `${accountName}.json`);
 
-  // Use account-specific credentials if available
-  const { client_id, client_secret } = await loadCredentials(accountName);
+  // Use the credentials the OAuth flow ran with. During addAccount the account is not in
+  // accounts.json yet, so loadCredentials(accountName) would miss a custom credentialsPath.
+  const { client_id, client_secret } = credentialsPath
+    ? await parseCredentialsFile(credentialsPath)
+    : await loadCredentials(accountName);
   const payload = JSON.stringify({
     type: 'authorized_user',
     client_id,
@@ -508,7 +523,7 @@ export async function completeAddAccount(
           const error = url.searchParams.get('error');
           res.writeHead(400, { 'Content-Type': 'text/html', Connection: 'close' });
           res.end(
-            `<html><body><h1>Authentication failed</h1><p>${error || 'No code received'}</p></body></html>`
+            `<html><body><h1>Authentication failed</h1><p>${escapeHtml(error || 'No code received')}</p></body></html>`
           );
           clearTimeout(timeout.id);
           server.close();
@@ -536,7 +551,7 @@ export async function completeAddAccount(
           }
 
           // Save token
-          const tokenPath = await saveTokenForAccount(accountName, oAuth2Client);
+          const tokenPath = await saveTokenForAccount(accountName, oAuth2Client, credentialsPath);
 
           // Update config - include credentialsPath if it was specified
           const config = await loadAccountsConfig();
@@ -576,7 +591,7 @@ export async function completeAddAccount(
           console.error(`[addAccount] persist failed for "${accountName}": ${message}`);
           res.writeHead(500, { 'Content-Type': 'text/html', Connection: 'close' });
           res.end(
-            `<html><body><h1>Authentication failed</h1><p>${message}</p><p>Please re-run addAccount.</p></body></html>`
+            `<html><body><h1>Authentication failed</h1><p>${escapeHtml(message)}</p><p>Please re-run addAccount.</p></body></html>`
           );
           clearTimeout(timeout.id);
           server.close();
