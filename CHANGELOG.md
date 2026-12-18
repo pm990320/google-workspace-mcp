@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.1](https://github.com/pm990320/google-workspace-mcp/compare/v2.4.0...v2.4.1) (2026-12-18)
+
+
+### Performance Improvements
+
+* run Vitest on Bun and use tsrs for development checks ([#17](https://github.com/pm990320/google-workspace-mcp/issues/17)) ([2ac2316](https://github.com/pm990320/google-workspace-mcp/commit/2ac23163f2dd1f43dc6008fda2d28457c5cb0615))
+
 ## [2.4.0](https://github.com/pm990320/google-workspace-mcp/compare/v2.3.6...v2.4.0) (2026-12-05)
 
 
