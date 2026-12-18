@@ -15,18 +15,18 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "vitest run tests/*.test.js tests/markdown/*.test.js",
-    "test:coverage": "vitest run tests/*.test.js tests/markdown/*.test.js --coverage",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test": "bun --bun vitest run tests/*.test.js tests/markdown/*.test.js",
+    "test:coverage": "bun --bun vitest run tests/*.test.js tests/markdown/*.test.js --coverage",
+    "test:integration": "bun --bun vitest run --config vitest.integration.config.ts",
     "build": "tsc",
     "lint": "gts lint",
     "fix": "gts fix",
     "clean": "gts clean",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun --bun tsrs --noEmit",
     "prepare": "npm run build",
-    "pretest": "npm run build",
+    "pretest": "bun --bun tsrs",
     "posttest": "npm run lint",
-    "prepublishOnly": "npm run build && npm test"
+    "prepublishOnly": "npm test"
   },
   "keywords": [
     "mcp",
@@ -74,12 +74,13 @@
     "@types/mime-types": "^3.0.1",
     "@types/node": "^22.7.5",
     "@types/xlsx": "^0.0.35",
-    "@vitest/coverage-v8": "^4.0.18",
+    "@vitest/coverage-istanbul": "5.1.2",
     "eslint-plugin-security": "^3.0.1",
     "execa": "^9.6.1",
     "gts": "^7.0.0",
+    "tsrs": "7.1.0-rc.5",
     "tsx": "^4.19.3",
-    "typescript": "^5.6.3",
-    "vitest": "^4.0.18"
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
   }
 }

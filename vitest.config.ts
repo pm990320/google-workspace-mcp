@@ -8,7 +8,7 @@ export default defineConfig({
 
     // Coverage configuration
     coverage: {
-      provider: 'v8',
+      provider: 'istanbul',
       include: ['dist/**/*.js'],
       exclude: [
         'dist/cli.js',
