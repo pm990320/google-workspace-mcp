@@ -303,6 +303,8 @@ Your server needs some helper libraries specified in the `package.json` file.
 
 ### Step 4: Build the Server Code
 
+Contributors running tests or type checks also need [Bun](https://bun.com/) 1.4.5. Run `npm test` to compile with tsrs, run Vitest under Bun, and lint. The published CLI still runs on Node.js.
+
 The server is written in TypeScript (`.ts`), but we need to compile it into JavaScript (`.js`) that Node.js can run directly.
 
 1.  In your terminal, run:

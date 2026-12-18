@@ -2,6 +2,9 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import path from 'path';
 
+// Path resolution reads the environment and never calls the Google API.
+vi.mock('googleapis', () => ({ google: {} }));
+
 describe('GOOGLE_MCP_CONFIG_DIR', () => {
   let accounts;
   beforeAll(async () => {
